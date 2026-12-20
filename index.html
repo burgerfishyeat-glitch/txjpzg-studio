@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>TXJPZG Studio Mobile</title>
+  <style>
+    :root { --bg: #0f1115; --card: #181c24; --accent: #9ef01a; --text: #f3f4f6; }
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 16px; font-family: system-ui, sans-serif; background: var(--bg); color: var(--text); }
+    h1 { margin: 0 0 4px; font-size: 1.4rem; }
+    p.sub { margin: 0 0 14px; color: #9ca3af; font-size: 0.9rem; }
+    .card { background: var(--card); border: 1px solid #2a3140; border-radius: 14px; padding: 14px; display: grid; gap: 12px; }
+    label { display: grid; gap: 6px; font-size: 0.85rem; color: #cbd5e1; }
+    input[type="file"], input[type="text"], button {
+      width: 100%; min-height: 46px; border-radius: 10px; border: 1px solid #374151;
+      background: #11151c; color: var(--text); padding: 10px 12px; font-size: 1rem;
+    }
+    .row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .checks { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; font-size: 0.9rem; }
+    button.primary { background: var(--accent); color: #0b0d0a; border: none; font-weight: 700; cursor: pointer; }
+    button.secondary { background: #263042; border: 1px solid #3b4a63; font-weight: 600; cursor: pointer; }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    pre {
+      margin: 14px 0 0; padding: 14px; border-radius: 14px; background: #050608;
+      color: var(--accent); border: 1px solid #242b38; overflow: auto; max-height: 60vh;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 7px; line-height: 1.05; letter-spacing: 0;
+    }
+    pre.light { background: #f8fafc; color: #0f172a; }
+  </style>
+</head>
+<body>
+  <h1>TXJPZG Studio 🍌💾</h1>
+  <p class="sub">Trasforma una foto in un disastro artistico di caratteri e scarica <code>.txjpzg</code>.</p>
+
+  <div class="card">
+    <label>
+      Foto (galleria o fotocamera)
+      <input id="fileInput" type="file" accept="image/*" />
+    </label>
+
+    <div class="row">
+      <label>
+        Colonne: <span id="colsVal">110</span>
+        <input id="cols" type="range" min="40" max="220" value="110" />
+      </label>
+      <label>
+        Contrasto: <span id="contrastVal">1.2</span>
+        <input id="contrast" type="range" min="0.5" max="2.5" step="0.1" value="1.2" />
+      </label>
+    </div>
+
+    <label>
+      Charset (dal chiaro allo scuro)
+      <input id="charset" type="text" value=" .,:;+*?%S#@" />
+    </label>
+
+    <div class="checks">
+      <label style="display:flex;flex-direction:row;align-items:center;gap:6px;">
+        <input id="invert" type="checkbox" /> Inverti
+      </label>
+      <label style="display:flex;flex-direction:row;align-items:center;gap:6px;">
+        <input id="lightPreview" type="checkbox" /> Anteprima chiara
+      </label>
+    </div>
+
+    <div class="row">
+      <button id="downloadBtn" class="primary" disabled>Scarica .txjpzg</button>
+      <button id="pngBtn" class="secondary" disabled>Esporta PNG</button>
+    </div>
+  </div>
+
+  <canvas id="canvas" hidden></canvas>
+  <canvas id="exportCanvas" hidden></canvas>
+  <pre id="output">Carica una foto per iniziare...</pre>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const ctx = $("canvas").getContext("2d");
+    let img = null, lastFile = "";
+
+    function clampByte(v) { return Math.max(0, Math.min(255, v)); }
+
+    function render() {
+      if (!img) return;
+      const cols = Number($("cols").value);
+      const contrast = Number($("contrast").value);
+      const invert = $("invert").checked;
+      const charset = $("charset").value.length >= 2 ? $("charset").value : " .,:;+*?%S#@";
+      $("colsVal").textContent = cols;
+      $("contrastVal").textContent = contrast.toFixed(1);
+      $("output").classList.toggle("light", $("lightPreview").checked);
+
+      const rows = Math.max(1, Math.round((img.height / img.width) * cols * 0.52));
+      $("canvas").width = cols;
+      $("canvas").height = rows;
+      ctx.drawImage(img, 0, 0, cols, rows);
+      const { data } = ctx.getImageData(0, 0, cols, rows);
+
+      const lines = [];
+      for (let y = 0; y < rows; y++) {
+        let row = "";
+        for (let x = 0; x < cols; x++) {
+          const i = (y * cols + x) * 4;
+          let lum = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+          lum = clampByte((lum - 128) * contrast + 128);
+          if (invert) lum = 255 - lum;
+          const idx = Math.min(charset.length - 1, Math.floor((lum / 255) * charset.length));
+          row += charset[idx];
+        }
+        lines.push(row);
+      }
+
+      const header = `# TXJPZG v1 | cols=${cols} rows=${rows} charset=${charset}\n`;
+      lastFile = header + lines.join("\n");
+      $("output").textContent = lastFile;
+      $("downloadBtn").disabled = false;
+      $("pngBtn").disabled = false;
+    }
+
+    $("fileInput").addEventListener("change", (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const next = new Image();
+      next.onload = () => { img = next; render(); };
+      next.src = URL.createObjectURL(file);
+    });
+
+    ["cols", "contrast", "charset", "invert", "lightPreview"].forEach((id) =>
+      $(id).addEventListener("input", render)
+    );
+
+    $("downloadBtn").addEventListener("click", () => {
+      if (!lastFile) return;
+      const blob = new Blob([lastFile], { type: "text/plain;charset=utf-8" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = "foto.txjpzg";
+      a.click();
+    });
+
+    $("pngBtn").addEventListener("click", () => {
+      if (!lastFile) return;
+      const lines = lastFile.split("\n").slice(1);
+      const light = $("lightPreview").checked;
+      const cw = 8, ch = 14;
+      const ec = $("exportCanvas");
+      ec.width = Math.max(1, (lines[0]?.length || 1) * cw);
+      ec.height = Math.max(1, lines.length * ch);
+      const ectx = ec.getContext("2d");
+      ectx.fillStyle = light ? "#f8fafc" : "#050608";
+      ectx.fillRect(0, 0, ec.width, ec.height);
+      ectx.fillStyle = light ? "#0f172a" : "#9ef01a";
+      ectx.font = `${ch}px monospace`;
+      ectx.textBaseline = "top";
+      lines.forEach((line, y) => ectx.fillText(line, 0, y * ch));
+      const a = document.createElement("a");
+      a.href = ec.toDataURL("image/png");
+      a.download = "foto-txjpzg.png";
+      a.click();
+    });
+  </script>
+</body>
+</html>
